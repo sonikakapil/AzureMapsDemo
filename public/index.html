@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Azure Maps – Custom + Live POIs, Clustering, Geofence, Tooltips, Card</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <!-- Azure Maps Web SDK (v2) -->
+  <link rel="stylesheet" href="https://atlas.microsoft.com/sdk/css/atlas.min.css?api-version=2.1" />
+  <script src="https://atlas.microsoft.com/sdk/js/atlas.min.js?api-version=2.1"></script>
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- HUD -->
+  <div id="hud">
+    <b>Demo steps:</b>
+    1) Zoom out to see <i>clusters</i> •
+    2) Click a cluster to <i>expand</i> •
+    3) Hover a pin for <i>tooltip</i> •
+    4) Click empty map to set <i>geofence center</i> •
+    5) Adjust <i>radius</i> •
+    6) Click <i>Center on geofence</i>
+  </div>
+
+  <!-- Controls -->
+  <div id="panel">
+    <div class="row">
+      <label for="radius">Radius:</label>
+      <input id="radius" type="range" min="200" max="8000" step="100" value="2000" />
+      <span id="radiusLabel">2.0 km</span>
+    </div>
+
+    <div class="row">
+      <input id="liveQ" class="text" placeholder="museum, restaurant, cafe" value="museum, restaurant" />
+      <button id="applyQ" class="btn">Search</button>
+    </div>
+
+    <div class="row" style="grid-template-columns:auto auto auto auto 1fr;">
+      <label><input id="toggleCustom" type="checkbox" checked /> Show custom</label>
+      <label><input id="toggleLive"   type="checkbox" checked /> Show live</label>
+      <label><input id="clusterLive"  type="checkbox" /> Cluster live</label>
+      <label><input id="toggleFence"  type="checkbox" /> Show fence</label>
+      <div style="text-align:right;font-size:12px;color:#444;">Live: <b id="liveCount">0</b></div>
+    </div>
+
+    <button id="centerFenceBtn" class="btn">Center on geofence</button>
+  </div>
+
+  <div id="map"></div>
+
+  <script>
+    (async function () {
+      const cfg = await fetch('/config').then(r => r.json());
+      if (!cfg.mapsKey) { alert('Missing AZURE_MAPS_KEY in .env'); return; }
+
+      const map = new atlas.Map('map', {
+        center: [12.5683, 55.6761], zoom: 12, view: 'Auto',
+        authOptions: { authType: 'subscriptionKey', subscriptionKey: cfg.mapsKey }
+      });
+
+      map.events.add('ready', () => {
+        map.controls.add(new atlas.control.ZoomControl(), { position: 'top-right' });
+
+        // Pin sprites (icons may load async; we’ll also draw circles as a fallback)
+        map.imageSprite.createFromTemplate('pin-blue',   'marker', '#1f6feb');
+        map.imageSprite.createFromTemplate('pin-orange', 'marker', '#d83b01');
+
+        // ---- DATA SOURCES
+        const dsCustom = new atlas.source.DataSource(null, { cluster: true, clusterRadius: 45, clusterMaxZoom: 14 });
+        const dsLive   = new atlas.source.DataSource(null,   { cluster: false }); // separate for reliability
+        const dsFence  = new atlas.source.DataSource();
+        map.sources.add([dsCustom, dsLive, dsFence]);
+
+        // ---- LAYERS (custom)
+        const clusCustom = new atlas.layer.BubbleLayer(dsCustom, 'cluster-bubbles-custom', {
+          filter: ['has', 'point_count'],
+          radius: ['step', ['get', 'point_count'], 14, 25, 18, 100, 24]
+        });
+        const clusLblCustom = new atlas.layer.SymbolLayer(dsCustom, 'cluster-labels-custom', {
+          filter: ['has', 'point_count'],
+          textOptions: { textField: ['get', 'point_count_abbreviated'] }
+        });
+        const symCustom = new atlas.layer.SymbolLayer(dsCustom, 'sym-custom', {
+          filter: ['!', ['has', 'point_count']],
+          iconOptions: { image: 'pin-blue', anchor: 'bottom' }
+        });
+
+        // ---- LAYERS (live)
+        // 1) Cluster bubbles for live
+        const clusLive = new atlas.layer.BubbleLayer(dsLive, 'cluster-bubbles-live', {
+          filter: ['has', 'point_count'],
+          radius: ['step', ['get', 'point_count'], 12, 25, 16, 100, 22],
+          color: '#d83b01',
+          strokeColor: '#fff', strokeWidth: 2,
+          visible: false // off until user ticks "Cluster live"
+        });
+        const clusLblLive = new atlas.layer.SymbolLayer(dsLive, 'cluster-labels-live', {
+          filter: ['has', 'point_count'],
+          textOptions: { textField: ['get', 'point_count_abbreviated'], color: '#fff' },
+          visible: false
+        });
+
+        // 2) Fallback circle bubbles for unclustered live points (ALWAYS visible)
+        const liveCircles = new atlas.layer.BubbleLayer(dsLive, 'live-circles', {
+          filter: ['!', ['has', 'point_count']],
+          color: '#d83b01', radius: 6, strokeColor: '#ffffff', strokeWidth: 1.5,
+          visible: true
+        });
+
+        // 3) Icon pins (may collide; circles above ensure visibility)
+        const symLive = new atlas.layer.SymbolLayer(dsLive, 'sym-live', {
+          filter: ['!', ['has', 'point_count']],
+          iconOptions: { image: 'pin-orange', anchor: 'bottom', allowOverlap: true },
+          visible: true
+        });
+
+        // Add all layers (order matters; later = on top)
+        map.layers.add([clusCustom, clusLblCustom, symCustom, clusLive, clusLblLive, liveCircles, symLive]);
+
+        // Cluster click => zoom into that cluster (works for both sources)
+        const zoomIntoCluster = (e, ds) => {
+          const c = e.shapes[0];
+          ds.getClusterExpansionZoom(c.getProperties().cluster_id)
+            .then(zoom => map.setCamera({ center: c.getCoordinates(), zoom }));
+        };
+        map.events.add('click', clusCustom, e => zoomIntoCluster(e, dsCustom));
+        map.events.add('click', clusLive,   e => zoomIntoCluster(e, dsLive));
+
+        // ---- CUSTOM PINS (seeded)
+        const custom = [];
+        for (let i = 0; i < 300; i++) {
+          const lng = 12.5683 + (Math.random() - 0.5) * 0.5;
+          const lat = 55.6761 + (Math.random() - 0.5) * 0.3;
+          custom.push(new atlas.data.Feature(new atlas.data.Point([lng, lat]), {
+            id: `c-${i}`, name: `Custom POI #${i}`, category: ['Office','Depot','Shop','Kiosk'][i % 4],
+            rating: (3 + Math.random() * 2).toFixed(1), photo: `https://picsum.photos/seed/custom${i}/300/140`
+          }));
+        }
+        dsCustom.add(custom);
+
+        // ---- LIVE POIs (from /api/pois)
+        const liveCountEl = document.getElementById('liveCount');
+        const qInput      = document.getElementById('liveQ');
+        let   liveQuery   = qInput.value;
+
+        async function loadLive() {
+          const b = map.getCamera().bounds; if (!b) return;
+          const bbox = `${b[0]},${b[1]},${b[2]},${b[3]}`;
+          try {
+            const resp = await fetch(`/api/pois?bbox=${encodeURIComponent(bbox)}&q=${encodeURIComponent(liveQuery)}`);
+            const fc   = await resp.json();
+            dsLive.clear();
+            if (fc && fc.features && fc.features.length) {
+              dsLive.add(fc);
+              liveCountEl.textContent = fc.features.length;
+            } else {
+              liveCountEl.textContent = '0';
+            }
+          } catch (e) {
+            liveCountEl.textContent = '0';
+          }
+        }
+
+        // Initial & on moveend (debounced)
+        let t = null;
+        const debounced = () => { clearTimeout(t); t = setTimeout(loadLive, 200); };
+        loadLive();
+        map.events.add('moveend', debounced);
+
+        // Search button
+        document.getElementById('applyQ').addEventListener('click', () => {
+          liveQuery = (qInput.value || '').trim() || 'museum';
+          loadLive();
+        });
+
+        // ---- Tooltips & card
+        const hoverPopup = new atlas.Popup({ closeButton: false, pixelOffset: [0, -10] });
+        function attachHover(layer) {
+          map.events.add('mouseenter', layer, e => {
+            map.getCanvasContainer().style.cursor = 'pointer';
+            const f = e.shapes && e.shapes[0]; if (!f) return;
+            const p = f.getProperties();
+            hoverPopup.setOptions({
+              position: e.position,
+              content: `<div class="popup"><div class="title">${p.name || 'POI'}</div>
+                        <div class="row">Category: ${p.category || 'POI'} • Rating: ${p.rating || '—'}</div></div>`
+            });
+            hoverPopup.open(map);
+          });
+          map.events.add('mouseleave', layer, () => { map.getCanvasContainer().style.cursor = ''; hoverPopup.close(); });
+        }
+        attachHover(symCustom);
+        attachHover(symLive);
+
+        const cardPopup = new atlas.Popup({ closeButton: true, pixelOffset: [0, -18] });
+        const starHTML = r => { const v=Math.max(0,Math.min(5,parseFloat(r)||0));
+          const full=Math.floor(v), half=v-full>=0.5; let h=''; for(let i=0;i<5;i++) h+=`<span class="star ${i<full?'full':i===full&&half?'half':''}"></span>`;
+          return h+` <span class="rating-number">${v.toFixed(1)}</span>`; };
+        const safe = s => String(s||'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+        function attachCard(layer) {
+          map.events.add('click', layer, e => {
+            const f = e.shapes[0], p = f.getProperties(), pos = f.getCoordinates();
+            const dir = `https://www.bing.com/maps?rtp=~pos.${pos[1]}_${pos[0]}_${encodeURIComponent(p.name||'POI')}`;
+            const html = `<div class="info-card">
+                <img class="hero" src="${safe(p.photo||'https://picsum.photos/seed/hero/300/140')}" alt="${safe(p.name)}">
+                <div class="info-body">
+                  <div class="title">${safe(p.name||'POI')}</div>
+                  <div class="meta"><span class="badge">${safe(p.category||'POI')}</span><span class="stars">${starHTML(p.rating)}</span></div>
+                  <div class="desc">Open • Closes 19:00</div>
+                  <div class="actions">
+                    <a class="icon-btn" href="${dir}" target="_blank" title="Directions">↗</a>
+                    ${p.website ? `<a class="icon-btn" href="${safe(p.website)}" target="_blank">🌐</a>` : ''}
+                    ${p.phone   ? `<a class="icon-btn" href="tel:${safe(p.phone)}">📞</a>` : ''}
+                  </div>
+                  <button class="btn-primary" onclick="alert('Open details for ${safe(p.name)}')">Open details</button>
+                </div></div>`;
+            cardPopup.setOptions({ position: pos, content: html });
+            cardPopup.open(map);
+          });
+        }
+        attachCard(symCustom);
+        attachCard(symLive);
+
+        // ---- Geofence (optional)
+        let geofenceCenter = [12.60, 55.66];
+        let geofenceRadius = 2000; // meters
+        const fenceFill = new atlas.layer.PolygonLayer(dsFence, 'fence-fill', { fillColor: 'rgba(255,0,0,0.35)', visible:false });
+        const fenceLine = new atlas.layer.LineLayer(dsFence, 'fence-line', { strokeColor:'#f00', strokeWidth:3, visible:false });
+        map.layers.add([fenceFill, fenceLine], 'sym-custom');
+
+        function circleRing(center, radiusM, steps=80){
+          const [lon,lat]=center, R=6378137, lr=lat*Math.PI/180, lo=lon*Math.PI/180, d=radiusM/R, ring=[];
+          for(let i=0;i<=steps;i++){ const a=i/steps*2*Math.PI;
+            const lat2=Math.asin(Math.sin(lr)*Math.cos(d)+Math.cos(lr)*Math.sin(d)*Math.cos(a));
+            const lon2=lo+Math.atan2(Math.sin(a)*Math.sin(d)*Math.cos(lr),Math.cos(d)-Math.sin(lr)*Math.sin(lat2));
+            ring.push([lon2*180/Math.PI, lat2*180/Math.PI]); }
+          return ring;
+        }
+        function updateFence(){ dsFence.clear(); dsFence.add(new atlas.data.Polygon([circleRing(geofenceCenter, geofenceRadius)])); }
+        updateFence();
+
+        const radiusInput  = document.getElementById('radius');
+        const radiusLabel  = document.getElementById('radiusLabel');
+        const setRLabel    = v => radiusLabel.textContent = v>=1000 ? (v/1000).toFixed(1)+' km' : v+' m';
+        setRLabel(geofenceRadius);
+        radiusInput.addEventListener('input', e => { geofenceRadius = +e.target.value; setRLabel(geofenceRadius); updateFence(); });
+
+        document.getElementById('centerFenceBtn').addEventListener('click', () => {
+          const b = dsFence.getShapes()[0].getBounds(); map.setCamera({ bounds:b, padding:50 });
+        });
+        document.getElementById('toggleFence').addEventListener('change', e => {
+          fenceFill.setOptions({ visible: e.target.checked });
+          fenceLine.setOptions({ visible: e.target.checked });
+        });
+
+        // Visibility toggles (explicit)
+        document.getElementById('toggleCustom').addEventListener('change', e => {
+          const v = e.target.checked;
+          clusCustom.setOptions({ visible: v });
+          clusLblCustom.setOptions({ visible: v });
+          symCustom.setOptions({ visible: v });
+        });
+        document.getElementById('toggleLive').addEventListener('change', e => {
+          const v = e.target.checked;
+          const cl = document.getElementById('clusterLive').checked;
+          liveCircles.setOptions({ visible: v && !cl });
+          symLive.setOptions({ visible: v && !cl });
+          clusLive.setOptions({ visible: v && cl });
+          clusLblLive.setOptions({ visible: v && cl });
+        });
+        document.getElementById('clusterLive').addEventListener('change', e => {
+          const cl = e.target.checked;
+          dsLive.setOptions({ cluster: cl, clusterRadius: 45, clusterMaxZoom: 14 });
+          const v = document.getElementById('toggleLive').checked;
+          liveCircles.setOptions({ visible: v && !cl });
+          symLive.setOptions({ visible: v && !cl });
+          clusLive.setOptions({ visible: v && cl });
+          clusLblLive.setOptions({ visible: v && cl });
+        });
+
+        // Click empty map sets geofence center
+        map.events.add('click', e => {
+          if (e.shapes && e.shapes.length) return;
+          geofenceCenter = e.position; updateFence();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

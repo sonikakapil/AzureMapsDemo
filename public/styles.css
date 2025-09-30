@@ -1,0 +1,89 @@
+/* Fullscreen map */
+html, body { height: 100%; margin: 0; }
+#map { position: absolute; inset: 0; }
+
+/* HUD with instructions */
+#hud {
+  position: absolute; z-index: 3;
+  top: 12px; left: 12px;
+  background: rgba(255,255,255,0.92); backdrop-filter: blur(4px);
+  border: 1px solid #e6e6e6; border-radius: 12px;
+  padding: 10px 12px; font-size: 12px; line-height: 1.2;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.12); max-width: 560px;
+}
+#hud b { font-weight: 700; }
+#hud i { font-style: normal; color: #0078D4; font-weight: 600; }
+
+/* Control panel (radius + button) */
+#panel {
+  position: absolute; z-index: 3;
+  top: 12px; right: 12px;
+  background: #fff; border: 1px solid #e6e6e6; border-radius: 12px;
+  padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+  display: grid; gap: 8px;
+}
+
+#panel .text {
+  height: 28px; padding: 4px 8px;
+  border: 1px solid #e6e6e6; border-radius: 8px;
+  font-size: 12px;
+}
+
+#panel .row { display: grid; grid-template-columns: auto 180px auto; align-items: center; gap: 8px; }
+#panel label { font-size: 12px; color: #444; }
+#radius { width: 180px; }
+#radiusLabel { font-size: 12px; color: #111; font-weight: 600; }
+.btn {
+  padding: 6px 10px; border-radius: 10px; border: 1px solid #e6e6e6;
+  background: #ffffff; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.12);
+  font-size: 12px;
+}
+.btn:hover { transform: translateY(-1px); }
+
+/* Tooltip popup (hover) */
+.popup {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  background: #ffffff; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+  padding: 10px 12px; border: 1px solid #e6e6e6;
+}
+.popup .title { font-weight: 600; margin-bottom: 4px; color: #111; }
+.popup .row { font-size: 12px; color: #444; }
+
+/* Bing-like info card */
+.info-card {
+  width: 320px; background: #fff; border-radius: 12px; overflow: hidden;
+  box-shadow: 0 12px 30px rgba(0,0,0,0.2);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+.info-card .hero { width: 100%; height: 150px; object-fit: cover; display: block; }
+.info-card .info-body { padding: 12px 14px; }
+.info-card .title { font-weight: 700; font-size: 16px; margin-bottom: 6px; }
+.info-card .meta { display: flex; gap: 10px; align-items: center; color: #444; margin-bottom: 6px; }
+.info-card .badge { background: #eef5ff; color: #0a62c9; padding: 2px 8px; border-radius: 999px; font-weight: 600; font-size: 12px; }
+
+/* Stars (lint-friendly longhand mask) */
+.stars { display: inline-flex; align-items: center; gap: 2px; }
+.star {
+  width: 14px; height: 14px; display: inline-block;
+  background: #ddd;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 1.5l2.9 5.9 6.5.9-4.7 4.5 1.1 6.5-5.8-3-5.8 3 1.1-6.5L.6 8.3l6.5-.9L10 1.5z'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+          mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 1.5l2.9 5.9 6.5.9-4.7 4.5 1.1 6.5-5.8-3-5.8 3 1.1-6.5L.6 8.3l6.5-.9L10 1.5z'/%3E%3C/svg%3E");
+          mask-repeat: no-repeat;
+          mask-position: center;
+          mask-size: contain;
+}
+.star.full { background: #f4b400; }
+.star.half { background: linear-gradient(90deg, #f4b400 50%, #ddd 50%); }
+.rating-number { font-weight: 700; margin-left: 4px; font-size: 12px; }
+
+.info-card .desc { font-size: 12px; color: #444; margin: 6px 0 10px; }
+.actions { display: flex; gap: 8px; margin-bottom: 10px; }
+.icon-btn { width: 30px; height: 30px; display: grid; place-items: center;
+  border: 1px solid #e6e6e6; border-radius: 8px; text-decoration: none; color: #111; }
+.icon-btn:hover { background: #f7f7f7; }
+.btn-primary { width: 100%; padding: 10px 12px; border-radius: 10px; border: none;
+  background: #0a62c9; color: #fff; font-weight: 700; cursor: pointer; }
+.btn-primary:hover { filter: brightness(1.05); }
